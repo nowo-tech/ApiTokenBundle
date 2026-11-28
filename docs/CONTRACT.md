@@ -121,7 +121,7 @@ Facts that shaped the design:
 | Composer | **`nowo-tech/api-token-bundle`** |
 | GitHub | `nowo-tech/ApiTokenBundle` (REQ-DOCS-014), public, MIT; the owner creates it and registers it on Packagist after S0 is on `main` |
 | Namespace / class | `Nowo\ApiTokenBundle` / `NowoApiTokenBundle`; config root `nowo_api_token`; Twig namespace and translation domain `NowoApiTokenBundle`; asset package `nowo_api_token` |
-| PHP / Symfony | `>=8.2 <8.6`; `^7.4 \|\| ^8.0` (REQ-SF-001); demo Symfony 8.1 + FrankenPHP worker, MySQL (REQ-DEMO-010/011/012) |
+| PHP / Symfony | `>=8.2 <8.7`; `^7.4 \|\| ^8.0` (REQ-SF-001); demo Symfony 8.1 + FrankenPHP worker, MySQL (REQ-DEMO-010/011/012) |
 | Runtime deps | `symfony/{http-foundation,http-kernel,routing,config,dependency-injection,event-dispatcher,security-core,security-http,rate-limiter,uid,clock}`, `doctrine/dbal ^4.0` (amended, Q2: the host-transaction join relies on DBAL 4 savepoints), `doctrine/orm ^3.3` (XML mapping only), `psr/log`, `nowo-tech/ui-kit-bundle`, `nowo-tech/form-kit-bundle` (REQ-TWIG-005), `twig/twig` |
 | Suggest | `nowo-tech/task-board-bundle`, `wiki-bundle`, `mcp-kit-bundle`, `time-track-bundle` (module bridges); `user-kit-bundle` (eraser, export, account status); `http-log-bundle` (credential stamp, *last used* counts); `audit-kit-bundle`; `auth-kit-bundle` (re-auth with MFA); `nelmio/api-doc-bundle` is **not** needed (static OpenAPI file) |
 | First tag | 1.0.0 after S5, the REQ audit and the SEC-004 audit (Q-O6 asks about 0.x tags per slice) |
