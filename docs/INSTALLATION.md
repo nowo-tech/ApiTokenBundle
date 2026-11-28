@@ -11,7 +11,7 @@
 
 ## Requirements
 
-- PHP 8.2 to 8.5 (Symfony 8.x needs PHP 8.4+).
+- PHP 8.2 to 8.6 (Symfony 8.x needs PHP 8.4+).
 - Symfony 7.4, 8.0 or 8.1 (CI covers 7.4 and 8.1).
 - DoctrineBundle with the ORM (`doctrine/orm` ^3.3, `doctrine/dbal` ^4) when the bundle is enabled.
 - The package is built slice by slice (S1 core today, no tag yet): see [ROADMAP.md](ROADMAP.md) before you depend on it.
