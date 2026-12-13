@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[0.5.1] - 2026-12-13](#051---2026-12-13)
 - [[0.5.0] - 2026-11-25](#050---2026-11-25)
 - [[0.4.0] - 2026-11-23](#040---2026-11-23)
 - [[0.3.0] - 2026-11-23](#030---2026-11-23)
@@ -16,10 +17,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-13
+
 ### Changed
 
 - PHP 8.6 and Symfony 8.2 support in CI (both stable, no allowed failures): `composer.json` allows PHP below 8.7 (was below 8.6) and `.github/workflows/forward-compat.yml` runs PHP 8.6 / Symfony 8.1 and PHP 8.5 / Symfony 8.2 cells.
 - Demo: Symfony 8.2.
+
+[0.5.1]: https://github.com/nowo-tech/ApiTokenBundle/releases/tag/v0.5.1
 
 ## [0.5.0] - 2026-11-25
 
@@ -245,5 +250,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `Grants` keeps modules in key order, so a stored grant reads back identically on MySQL (which reorders JSON keys), PostgreSQL and SQLite.
   - Runtime dependencies: `doctrine/dbal` ^4, `doctrine/orm` ^3.3, `symfony/{clock,console,event-dispatcher,security-core,uid}`, `psr/{clock,event-dispatcher,log}`. DoctrineBundle is required at runtime once enabled.
 
-[Unreleased]: https://github.com/nowo-tech/ApiTokenBundle/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/nowo-tech/ApiTokenBundle/compare/v0.5.1...HEAD
 [0.1.0]: https://github.com/nowo-tech/ApiTokenBundle/releases/tag/v0.1.0

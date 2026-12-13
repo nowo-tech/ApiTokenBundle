@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 0.5.1](#to-051)
 - [To 0.5.0](#to-050)
 - [To 0.4.0](#to-040)
 - [To 0.3.0](#to-030)
@@ -10,6 +11,14 @@
 - [To 0.1.0](#to-010)
 
 ## Unreleased
+
+## To 0.5.1
+
+From **0.5.0**:
+
+```bash
+composer update nowo-tech/api-token-bundle
+```
 
 ## To 0.5.0
 
