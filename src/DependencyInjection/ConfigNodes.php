@@ -117,6 +117,7 @@ final class ConfigNodes
                     ->end()
                 ->end()
                 ->booleanNode('auto_mapping')->defaultTrue()->info('false = DDD host: register the XML mapping on your own entity manager')->end()
+                ->booleanNode('close_open_transaction_at_boundary')->defaultFalse()->info('worker mode: close the connection (rolling its transaction back) when it is still inside a transaction at the end of a request / command / message; false = log a warning only')->end()
                 ->enumNode('mapping')->values(['xml', 'attribute'])->defaultValue('xml')->info('xml (plain domain class, default) or attribute (twin record class, same schema)')->end()
             ->end();
 

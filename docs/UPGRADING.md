@@ -12,6 +12,23 @@
 
 ## Unreleased
 
+To 0.6.0, from **0.5.1**:
+
+```bash
+composer update nowo-tech/api-token-bundle
+```
+
+- `doctrine/dbal` stays at `^4.0` (unchanged since 0.1.0: joining a host transaction relies on DBAL 4 savepoints).
+- Events and revocation listeners of a write that joined your transaction no longer run inside your `commit()`: they
+  run at the bundle's next call on that connection or at the end of the request / command / message at the latest.
+  A listener may now write in its own `transactional()`. Code that read those events right after `commit()` in the
+  same request must move that read to after the request boundary.
+- A connection still inside a transaction at the end of a request / command / message is reported with a warning;
+  worker-mode hosts that never keep a transaction open across a request may set
+  `doctrine.close_open_transaction_at_boundary: true` to close it there. See the delivery model in
+  [USAGE.md](USAGE.md) (events can be lost on `exit()`, a fatal error or a killed process; daemons call
+  `nowo_api_token.after_commit`'s `drain()`).
+
 ## To 0.5.1
 
 From **0.5.0**:

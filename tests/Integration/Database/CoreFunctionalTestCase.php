@@ -6,8 +6,11 @@ namespace Nowo\ApiTokenBundle\Tests\Integration\Database;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;
+use Doctrine\Persistence\ManagerRegistry;
 use Nowo\ApiTokenBundle\Application\Token\TokenCodec;
 use Nowo\ApiTokenBundle\Contract\ApiTokenAuthenticatorInterface;
 use Nowo\ApiTokenBundle\Contract\ApiTokenIssuerInterface;
@@ -31,6 +34,7 @@ use Nowo\ApiTokenBundle\Domain\ApiToken;
 use Nowo\ApiTokenBundle\Domain\ApiTokenStoreInterface;
 use Nowo\ApiTokenBundle\Domain\LookupIdTakenException;
 use Nowo\ApiTokenBundle\Infrastructure\Persistence\AfterCommitQueue;
+use Nowo\ApiTokenBundle\Infrastructure\Persistence\AfterCommitQueueResetListener;
 use Nowo\ApiTokenBundle\Tests\Fixtures\Ddd\Member;
 use Nowo\ApiTokenBundle\Tests\Fixtures\QueryLog;
 use Nowo\ApiTokenBundle\Tests\Fixtures\RecordingListener;
@@ -42,6 +46,8 @@ use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerInterface;
+use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 use function hash;
 use function json_encode;
@@ -389,8 +395,12 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
         self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class), 'held until the host commits');
         self::assertSame(1, $queue->heldCount());
         $connection->commit();
-        self::assertCount(1, $this->listener()->of(ApiTokenIssuedEvent::class));
+        self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class), 'never inside the driver commit (audit ZJM)');
         self::assertSame(0, $queue->heldCount());
+        self::assertSame(1, $queue->readyCount());
+        $this->boundary()->onBoundary();
+        self::assertCount(1, $this->listener()->of(ApiTokenIssuedEvent::class), 'at level 0: the request boundary at the latest');
+        self::assertSame(0, $queue->readyCount());
 
         $connection->beginTransaction();
         $rolledBack = $this->issue('alice', 'rolled back');
@@ -404,6 +414,220 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
         $connection->rollBack();
         self::assertNotNull($this->query()->find($issued->token->id), 'the revocation rolled back with the host');
         self::assertSame([], $this->listener()->of(ApiTokenRevokedEvent::class));
+    }
+
+    /**
+     * Audit ZJM-1/3: a host listener that writes in its own `transactional()` after a joined write. Before the fix it
+     * ran inside the driver commit at nesting level 1 (duplicates on MySQL, a lost row and a connection stuck at level
+     * 1 on PostgreSQL); now it runs at level 0, once per event, and the connection stays usable.
+     */
+    public function testAHostListenerWritingInItsOwnTransactionRunsAtLevelZero(): void
+    {
+        $connection = $this->connection();
+        $connection->executeStatement('DROP TABLE IF EXISTS zjm_probe');
+        $connection->executeStatement('CREATE TABLE zjm_probe (name VARCHAR(80) NOT NULL, nesting INT NOT NULL)');
+        $events = $this->service('event_dispatcher');
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $events->addListener(ApiTokenIssuedEvent::class, static function (ApiTokenIssuedEvent $event) use ($connection): void {
+            $level = $connection->getTransactionNestingLevel();
+            $connection->transactional(static function (Connection $c) use ($event, $level): void {
+                $c->insert('zjm_probe', ['name' => $event->name, 'nesting' => $level]);
+            });
+        });
+
+        $connection->beginTransaction();
+        $this->issue('alice', 'first');
+        $connection->commit();
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+        self::assertSame(0, (int) $connection->fetchOne('SELECT COUNT(*) FROM zjm_probe'), 'not inside the driver commit');
+
+        // The next unit of work on the same connection: runs the ready work first, at level 0, then its own.
+        $this->issue('alice', 'second');
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+        self::assertFalse($connection->isTransactionActive());
+        // Committed for real: visible on a new connection.
+        $connection->close();
+        self::assertSame([['first', 0], ['second', 0]], $this->probeRows($connection), 'each listener write committed exactly once, at level 0');
+
+        // A following host unit on the same connection still works.
+        $connection->beginTransaction();
+        $this->issue('alice', 'third');
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+        self::assertCount(3, $this->probeRows($connection));
+        $connection->executeStatement('DROP TABLE zjm_probe');
+    }
+
+    /**
+     * Audit ZJM-4: a driver commit that fails (a PostgreSQL deferred unique constraint) drops the held event; it never
+     * shows up with a later transaction of the same connection.
+     */
+    public function testAFailedCommitLeavesNoPhantomEvent(): void
+    {
+        $connection = $this->connection();
+        if (!$connection->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            self::markTestSkipped('Deferred constraints: PostgreSQL only.');
+        }
+        $connection->executeStatement('DROP TABLE IF EXISTS zjm_defer');
+        $connection->executeStatement('CREATE TABLE zjm_defer (id INT NOT NULL, CONSTRAINT zjm_defer_u UNIQUE (id) DEFERRABLE INITIALLY DEFERRED)');
+
+        $connection->beginTransaction();
+        $connection->executeStatement('INSERT INTO zjm_defer (id) VALUES (1), (1)');
+        $failed = $this->issue('alice', 'failed');
+        try {
+            $connection->commit();
+            self::fail('the deferred constraint fails the commit');
+        } catch (UniqueConstraintViolationException) {
+        }
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+
+        $connection->beginTransaction();
+        $this->issue('alice', 'kept');
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        $names = [];
+        foreach ($this->listener()->of(ApiTokenIssuedEvent::class) as $event) {
+            $names[] = $event->name;
+        }
+        self::assertSame(['kept'], $names, 'no phantom event of the failed transaction');
+        self::assertNull($this->query()->find($failed->token->id));
+        $connection->executeStatement('DROP TABLE zjm_defer');
+    }
+
+    /**
+     * Audit ZJM-2 / N2, default: a connection still inside a transaction at the end of the request is only reported;
+     * the host's transaction (a test wrapping the kernel, a commit in `kernel.terminate`) keeps working and its events
+     * run at the boundary after its commit.
+     */
+    public function testTheBoundaryLeavesAnOpenTransactionAloneByDefault(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $open = $this->issue('alice', 'open');
+        $this->boundary()->onBoundary();
+        self::assertSame(1, $connection->getTransactionNestingLevel(), 'not closed');
+        self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class));
+        self::assertFalse($this->boundary()->drain(), 'nothing runs inside the transaction');
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertCount(1, $this->listener()->of(ApiTokenIssuedEvent::class), 'the host commit after the first boundary is announced');
+        self::assertNotNull($this->query()->find($open->token->id));
+    }
+
+    /**
+     * Audit ZJM-2 / N2, `doctrine.close_open_transaction_at_boundary: true` (worker mode): the connection is closed, so
+     * the next request starts at level 0 and nothing of the open transaction is kept.
+     */
+    public function testTheBoundaryClosesAnOpenTransactionWhenConfigured(): void
+    {
+        $connection = $this->connection();
+        $registry   = $this->service('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $queue = $this->service(AfterCommitQueue::class);
+        self::assertInstanceOf(AfterCommitQueue::class, $queue);
+        $boundary = new AfterCommitQueueResetListener($queue, $registry, $this->host()->entityManagerName(), null, true);
+        $connection->beginTransaction();
+        $open = $this->issue('alice', 'open');
+        $boundary->onBoundary();
+        self::assertSame(0, $connection->getTransactionNestingLevel());
+        self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class), 'never committed: dropped');
+        self::assertNull($this->query()->find($open->token->id));
+        $this->issue('alice', 'next');
+        self::assertCount(1, $this->listener()->of(ApiTokenIssuedEvent::class));
+    }
+
+    /**
+     * Audit ZJM R1: `kernel.reset` (Messenger after every message, the test client between requests) inside a host
+     * transaction neither runs nor drops anything: the event of the unit committed before it and the event of the open
+     * transaction both arrive once the host commits.
+     */
+    public function testKernelResetInsideATransactionKeepsCommittedAndHeldEvents(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $this->issue('alice', 'first');
+        $connection->commit();
+        $connection->beginTransaction();
+        $this->issue('alice', 'second');
+        $this->boundary()->onBoundary();
+        $resetter = $this->service('services_resetter');
+        self::assertInstanceOf(ResetInterface::class, $resetter);
+        $resetter->reset();
+        self::assertSame(1, $connection->getTransactionNestingLevel());
+        self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class), 'nothing runs inside the open transaction');
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertSame(['first', 'second'], $this->issuedNames(), 'nothing committed is dropped');
+    }
+
+    /**
+     * Audit ZJM R1: `kernel.reset` at level 0 delivers the ready events.
+     */
+    public function testKernelResetAtLevelZeroDeliversReadyEvents(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $this->issue('alice', 'first');
+        $connection->commit();
+        $this->boundary(); // built by the first boundary event of the process, before any kernel.reset
+        $resetter = $this->service('services_resetter');
+        self::assertInstanceOf(ResetInterface::class, $resetter);
+        $resetter->reset();
+        self::assertSame(['first'], $this->issuedNames());
+    }
+
+    /**
+     * Audit ZJM R2: a write inside a savepoint the host rolls back is never announced; a released savepoint keeps it.
+     */
+    public function testASavepointRollbackDropsItsEvent(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $connection->beginTransaction();
+        $undone = $this->issue('alice', 'undone');
+        $connection->rollBack();
+        $connection->beginTransaction();
+        $this->issue('alice', 'kept');
+        $connection->commit();
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertSame(['kept'], $this->issuedNames());
+        self::assertNull($this->query()->find($undone->token->id));
+    }
+
+    /**
+     * @return list<string> names of the issued-token events, in order
+     */
+    private function issuedNames(): array
+    {
+        $names = [];
+        foreach ($this->listener()->of(ApiTokenIssuedEvent::class) as $event) {
+            $names[] = $event->name;
+        }
+
+        return $names;
+    }
+
+    protected function boundary(): AfterCommitQueueResetListener
+    {
+        $service = $this->service(AfterCommitQueueResetListener::class);
+        self::assertInstanceOf(AfterCommitQueueResetListener::class, $service);
+
+        return $service;
+    }
+
+    /**
+     * @return list<array{string, int}>
+     */
+    private function probeRows(Connection $connection): array
+    {
+        $rows = [];
+        foreach ($connection->fetchAllAssociative('SELECT name, nesting FROM zjm_probe ORDER BY name') as $row) {
+            $rows[] = [(string) $row['name'], (int) $row['nesting']];
+        }
+
+        return $rows;
     }
 
     /**

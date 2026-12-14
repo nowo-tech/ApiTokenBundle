@@ -51,8 +51,9 @@ translation catalogues.
 | `Infrastructure` | `DbalApiTokenStore` and the after-commit DBAL middleware (`AfterCommitMiddleware`, `AfterCommitConnection`, `AfterCommitQueue`, `AfterCommitQueueResetListener`); `ApiTokenMetadataListener` (table prefix, MySQL binary collations); the attribute twin `ApiTokenRecord`; `DoctrineOwnerResolver`, `UserCheckerOwnerStatus`; the `issue` and `purge-expired` commands |
 
 Writes never go through an EntityManager: the store uses the DBAL connection of `doctrine.entity_manager` in its own
-transaction, or joins the host's open transaction, and the after-commit queue releases listeners and events at the
-outermost commit.
+transaction, or joins the host's open transaction, and the after-commit queue releases listeners and events after the
+outermost commit, once the connection is back at nesting level 0 (the store's next unit of work or the request /
+message boundary, in commit order; never inside the driver commit, audit ZJM).
 
 ## S2 contents
 

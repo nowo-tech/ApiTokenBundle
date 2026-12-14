@@ -20,7 +20,7 @@ final class ConfigurationTest extends TestCase
         self::assertSame('nwt_', $config['token_prefix']);
         self::assertTrue($config['checksum']);
         self::assertSame(['version' => 1, 'pepper' => null], $config['hash']);
-        self::assertSame(['entity_manager' => 'default', 'table_prefix' => 'nowo_', 'auto_mapping' => true, 'mapping' => 'xml'], $config['doctrine']);
+        self::assertSame(['entity_manager' => 'default', 'table_prefix' => 'nowo_', 'auto_mapping' => true, 'close_open_transaction_at_boundary' => false, 'mapping' => 'xml'], $config['doctrine']);
         self::assertSame(['type' => 'user', 'class' => null, 'id_field' => 'id', 'resolver' => null, 'status' => null, 'user_checker' => null], $config['owner']);
         self::assertSame([], $config['modules']);
         self::assertSame(['task_board' => 'auto', 'wiki' => 'auto', 'mcp_kit' => 'auto', 'time_track' => false, 'http_log' => 'auto', 'user_kit' => 'auto', 'audit_kit' => 'auto', 'auth_kit' => 'auto'], $config['bridges']);
