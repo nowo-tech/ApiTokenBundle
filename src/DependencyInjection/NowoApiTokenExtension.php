@@ -176,7 +176,7 @@ final class NowoApiTokenExtension extends Extension implements PrependExtensionI
      */
     private function registerCore(ContainerBuilder $container, array $config): void
     {
-        /** @var array{entity_manager: string, table_prefix: string} $doctrine */
+        /** @var array{entity_manager: string, table_prefix: string, close_open_transaction_at_boundary: bool} $doctrine */
         $doctrine = $config['doctrine'];
         /** @var array{type: string, class: string|null, id_field: string, resolver: string|null, status: string|null, user_checker: string|null} $owner */
         $owner = $config['owner'];
@@ -219,13 +219,14 @@ final class NowoApiTokenExtension extends Extension implements PrependExtensionI
             ->setArguments([$logger])
             ->addTag('kernel.reset', ['method' => 'reset']);
         $reset = $container->register(AfterCommitQueueResetListener::class, AfterCommitQueueResetListener::class)
-            ->setArguments([new Reference(AfterCommitQueue::class), new Reference('doctrine'), $doctrine['entity_manager'], $logger])
+            ->setArguments([new Reference(AfterCommitQueue::class), new Reference('doctrine'), $doctrine['entity_manager'], $logger, $doctrine['close_open_transaction_at_boundary']])
             ->addTag('kernel.event_listener', ['event' => 'kernel.finish_request', 'method' => 'onFinishRequest', 'priority' => -1024])
             ->addTag('kernel.event_listener', ['event' => 'kernel.terminate', 'method' => 'onBoundary', 'priority' => -1024])
             ->addTag('kernel.event_listener', ['event' => 'console.terminate', 'method' => 'onBoundary', 'priority' => -1024]);
         foreach (['Symfony\Component\Messenger\Event\WorkerMessageHandledEvent', 'Symfony\Component\Messenger\Event\WorkerMessageFailedEvent'] as $event) {
             $reset->addTag('kernel.event_listener', ['event' => $event, 'method' => 'onBoundary', 'priority' => -1024]);
         }
+        $container->setAlias('nowo_api_token.after_commit', AfterCommitQueueResetListener::class)->setPublic(true);
         $container->register(AfterCommitMiddleware::class, AfterCommitMiddleware::class)
             ->setArguments([new Reference(AfterCommitQueue::class)])
             ->addTag('doctrine.middleware');

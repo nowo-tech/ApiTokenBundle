@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Types\Types;
+use Doctrine\Persistence\ManagerRegistry;
 use Nowo\ApiTokenBundle\Application\Token\TokenCodec;
 use Nowo\ApiTokenBundle\Contract\ApiTokenAuthenticatorInterface;
 use Nowo\ApiTokenBundle\Contract\ApiTokenIssuerInterface;
@@ -495,15 +496,40 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
     }
 
     /**
-     * Audit ZJM-2: a connection still inside a transaction at the end of the request is closed (worker mode), so the
-     * next request starts at level 0 and nothing of the open transaction is kept.
+     * Audit ZJM-2 / N2, default: a connection still inside a transaction at the end of the request is only reported;
+     * the host's transaction (a test wrapping the kernel, a commit in `kernel.terminate`) keeps working and its events
+     * run at the boundary after its commit.
      */
-    public function testTheBoundaryClosesAConnectionLeftInsideATransaction(): void
+    public function testTheBoundaryLeavesAnOpenTransactionAloneByDefault(): void
     {
         $connection = $this->connection();
         $connection->beginTransaction();
         $open = $this->issue('alice', 'open');
         $this->boundary()->onBoundary();
+        self::assertSame(1, $connection->getTransactionNestingLevel(), 'not closed');
+        self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class));
+        self::assertFalse($this->boundary()->drain(), 'nothing runs inside the transaction');
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertCount(1, $this->listener()->of(ApiTokenIssuedEvent::class), 'the host commit after the first boundary is announced');
+        self::assertNotNull($this->query()->find($open->token->id));
+    }
+
+    /**
+     * Audit ZJM-2 / N2, `doctrine.close_open_transaction_at_boundary: true` (worker mode): the connection is closed, so
+     * the next request starts at level 0 and nothing of the open transaction is kept.
+     */
+    public function testTheBoundaryClosesAnOpenTransactionWhenConfigured(): void
+    {
+        $connection = $this->connection();
+        $registry   = $this->service('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $queue = $this->service(AfterCommitQueue::class);
+        self::assertInstanceOf(AfterCommitQueue::class, $queue);
+        $boundary = new AfterCommitQueueResetListener($queue, $registry, $this->host()->entityManagerName(), null, true);
+        $connection->beginTransaction();
+        $open = $this->issue('alice', 'open');
+        $boundary->onBoundary();
         self::assertSame(0, $connection->getTransactionNestingLevel());
         self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class), 'never committed: dropped');
         self::assertNull($this->query()->find($open->token->id));

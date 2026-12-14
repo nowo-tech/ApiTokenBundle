@@ -28,7 +28,7 @@ nowo_api_token:
     token_prefix: 'nwt_'                 # ^[a-z]{2,8}_$ ; Beacon sets 'bt_'
     checksum: true                       # CRC32 base62 suffix (Q-O3)
     hash: { version: 1, pepper: null }   # 2 = HMAC-SHA256, pepper required (read it from an environment variable)
-    doctrine: { entity_manager: default, table_prefix: 'nowo_', auto_mapping: true, mapping: xml }   # mapping: xml | attribute
+    doctrine: { entity_manager: default, table_prefix: 'nowo_', auto_mapping: true, close_open_transaction_at_boundary: false, mapping: xml }   # mapping: xml | attribute
     owner: { type: user, class: null, id_field: id, resolver: null, status: null, user_checker: null }   # user_checker: null (auto) | service id | 'none'
     modules:                             # merged with bridge-provided modules
         # reports: { levels: [read], flags: [], label: 'Reports' }
@@ -184,6 +184,10 @@ that file in your application with every key of the English catalogue.
 - `modules`: keys, levels and flags match `^[a-z][a-z0-9_]{0,31}$`; at least one level; no duplicate level.
 - `owner.type`: `^[a-z][a-z0-9_]{0,31}$`.
 - `doctrine.table_prefix`: lower-case letters, digits and `_`, at most 16 characters, may be empty.
+- `doctrine.close_open_transaction_at_boundary` (default `false`): the bundle's connection still inside a transaction
+  at the end of a request / command / message: `false` logs a warning and leaves it (tests wrapping the kernel in a
+  transaction, a commit in `kernel.terminate`); `true` closes it, rolling the transaction back (FrankenPHP
+  worker-mode hosts that never span a request with a transaction). See the delivery model in [USAGE.md](USAGE.md).
 - Tri-state switches (`bridges.*`): `true`, `false` or `"auto"` (on when the integration is installed).
 - Paths (`api.prefix`, `web_ui.path_prefix`, `admin_ui.path_prefix`): absolute, no trailing slash.
 - Rate-limit intervals: `<n> second|minute|hour|day[s]`; schedules: five-field cron expressions.
