@@ -139,7 +139,11 @@ $revoker->revokeAll($owner, RevocationReason::OwnerAll);
   controller it is answered 409 with `X-Conflict-Code` (and `Retry-After` for `CONFLICT_001`); from a command or a
   handler, catch it ([CONCURRENCY.md](CONCURRENCY.md#conflict-codes)).
 - **Inside your transaction:** called while your transaction is open on the same connection, the writes join it and
-  the listeners and events wait for your outermost commit (they are dropped on rollback). Note that `issue()` then
+  the listeners and events wait for your outermost commit (they are dropped on rollback or when that commit fails).
+  They never run inside your `commit()`: they run once the connection is back at transaction level 0, at the bundle's
+  next call on that connection or at the end of the request / command / message at the latest, so a listener may write
+  in its own `transactional()`. A connection still inside a transaction at the end of a request is closed with a
+  warning (worker mode). Note that `issue()` then
   returns the secret before your commit and `revoke()` answers true even if you later roll back: issue and revoke
   outside your transaction, or after it commits, when that matters.
 

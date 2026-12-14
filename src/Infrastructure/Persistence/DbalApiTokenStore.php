@@ -55,7 +55,8 @@ use const JSON_THROW_ON_ERROR;
  * - Writes run in a transaction opened and closed in the same call, through transaction-doctrine's
  *   {@see DoctrineTransactionRunner} on the connection (savepoint-aware repair after a nested failure, REQ-RUNTIME-003
  *   rule 3); inside a host transaction they join it and the after-commit work waits for the host's commit
- *   ({@see AfterCommitQueue}).
+ *   ({@see AfterCommitQueue}); it then runs at the next safe point at nesting level 0: the store's next unit of work,
+ *   or the request / command / message boundary at the latest (audit ZJM: never inside the driver commit).
  * - Lock conflicts are replayed up to `$attempts` times when the store opened the transaction (never inside a host
  *   transaction), then thrown as {@see ApiTokenConflictException}; on PostgreSQL a transaction the store opens gets
  *   `SET LOCAL lock_timeout` (rule 9).
@@ -103,22 +104,35 @@ final readonly class DbalApiTokenStore implements ApiTokenStoreInterface
     public function transactional(Closure $work, ?Closure $afterCommit = null): mixed
     {
         $connection = $this->connection();
-        $joined     = $connection->isTransactionActive();
-        $result     = $joined ? $this->unit($connection, $work, 1) : $this->retrying($connection, fn (Connection $c): mixed => $this->unit($c, $work, $this->attempts));
-        if (!$afterCommit instanceof Closure) {
-            return $result;
+        $this->drainAtLevelZero($connection);
+        $joined = $connection->isTransactionActive();
+        $result = $joined ? $this->unit($connection, $work, 1) : $this->retrying($connection, fn (Connection $c): mixed => $this->unit($c, $work, $this->attempts));
+        if ($afterCommit instanceof Closure) {
+            $then = static function () use ($afterCommit, $result): void {
+                $afterCommit($result);
+            };
+            $native = $joined ? $connection->getNativeConnection() : null;
+            if (is_object($native) && $connection->isTransactionActive()) {
+                $this->afterCommit->hold($native, $then);
+            } else {
+                $this->drainAtLevelZero($connection);
+                $this->afterCommit->run($then);
+            }
         }
-        $then = static function () use ($afterCommit, $result): void {
-            $afterCommit($result);
-        };
-        $native = $joined ? $connection->getNativeConnection() : null;
-        if (is_object($native) && $connection->isTransactionActive()) {
-            $this->afterCommit->hold($native, $then);
-        } else {
-            $this->afterCommit->run($then);
-        }
+        $this->drainAtLevelZero($connection);
 
         return $result;
+    }
+
+    /**
+     * A safe point (audit ZJM): with the connection at nesting level 0, work made ready by an earlier host commit runs
+     * now. Never inside a transaction, so never inside the driver commit.
+     */
+    private function drainAtLevelZero(Connection $connection): void
+    {
+        if (!$connection->isTransactionActive()) {
+            $this->afterCommit->drain();
+        }
     }
 
     /**
