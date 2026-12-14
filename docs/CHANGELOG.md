@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## Table of contents
 
 - [[Unreleased]](#unreleased)
+- [[0.6.0] - 2026-12-14](#060---2026-12-14)
 - [[0.5.1] - 2026-12-13](#051---2026-12-13)
 - [[0.5.0] - 2026-11-25](#050---2026-11-25)
 - [[0.4.0] - 2026-11-23](#040---2026-11-23)
@@ -16,6 +17,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - [[0.1.0] - 2026-11-11](#010---2026-11-11)
 
 ## [Unreleased]
+
+## [0.6.0] - 2026-12-14
 
 ### Fixed
 
@@ -53,6 +56,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   worker mode).
 - Service `nowo_api_token.after_commit` (`AfterCommitQueueResetListener::drain()`): delivers committed events now
   when the connection is at nesting level 0, for daemons without a request / console / Messenger boundary.
+
+[0.6.0]: https://github.com/nowo-tech/ApiTokenBundle/releases/tag/v0.6.0
 
 ## [0.5.1] - 2026-12-13
 
@@ -288,5 +293,5 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `Grants` keeps modules in key order, so a stored grant reads back identically on MySQL (which reorders JSON keys), PostgreSQL and SQLite.
   - Runtime dependencies: `doctrine/dbal` ^4, `doctrine/orm` ^3.3, `symfony/{clock,console,event-dispatcher,security-core,uid}`, `psr/{clock,event-dispatcher,log}`. DoctrineBundle is required at runtime once enabled.
 
-[Unreleased]: https://github.com/nowo-tech/ApiTokenBundle/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/nowo-tech/ApiTokenBundle/compare/v0.6.0...HEAD
 [0.1.0]: https://github.com/nowo-tech/ApiTokenBundle/releases/tag/v0.1.0
