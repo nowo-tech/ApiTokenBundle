@@ -47,6 +47,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Contracts\Service\ResetInterface;
 
 use function hash;
 use function json_encode;
@@ -487,7 +488,6 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
         $this->boundary()->onBoundary();
         $names = [];
         foreach ($this->listener()->of(ApiTokenIssuedEvent::class) as $event) {
-            self::assertInstanceOf(ApiTokenIssuedEvent::class, $event);
             $names[] = $event->name;
         }
         self::assertSame(['kept'], $names, 'no phantom event of the failed transaction');
@@ -535,6 +535,78 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
         self::assertNull($this->query()->find($open->token->id));
         $this->issue('alice', 'next');
         self::assertCount(1, $this->listener()->of(ApiTokenIssuedEvent::class));
+    }
+
+    /**
+     * Audit ZJM R1: `kernel.reset` (Messenger after every message, the test client between requests) inside a host
+     * transaction neither runs nor drops anything: the event of the unit committed before it and the event of the open
+     * transaction both arrive once the host commits.
+     */
+    public function testKernelResetInsideATransactionKeepsCommittedAndHeldEvents(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $this->issue('alice', 'first');
+        $connection->commit();
+        $connection->beginTransaction();
+        $this->issue('alice', 'second');
+        $this->boundary()->onBoundary();
+        $resetter = $this->service('services_resetter');
+        self::assertInstanceOf(ResetInterface::class, $resetter);
+        $resetter->reset();
+        self::assertSame(1, $connection->getTransactionNestingLevel());
+        self::assertSame([], $this->listener()->of(ApiTokenIssuedEvent::class), 'nothing runs inside the open transaction');
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertSame(['first', 'second'], $this->issuedNames(), 'nothing committed is dropped');
+    }
+
+    /**
+     * Audit ZJM R1: `kernel.reset` at level 0 delivers the ready events.
+     */
+    public function testKernelResetAtLevelZeroDeliversReadyEvents(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $this->issue('alice', 'first');
+        $connection->commit();
+        $this->boundary(); // built by the first boundary event of the process, before any kernel.reset
+        $resetter = $this->service('services_resetter');
+        self::assertInstanceOf(ResetInterface::class, $resetter);
+        $resetter->reset();
+        self::assertSame(['first'], $this->issuedNames());
+    }
+
+    /**
+     * Audit ZJM R2: a write inside a savepoint the host rolls back is never announced; a released savepoint keeps it.
+     */
+    public function testASavepointRollbackDropsItsEvent(): void
+    {
+        $connection = $this->connection();
+        $connection->beginTransaction();
+        $connection->beginTransaction();
+        $undone = $this->issue('alice', 'undone');
+        $connection->rollBack();
+        $connection->beginTransaction();
+        $this->issue('alice', 'kept');
+        $connection->commit();
+        $connection->commit();
+        $this->boundary()->onBoundary();
+        self::assertSame(['kept'], $this->issuedNames());
+        self::assertNull($this->query()->find($undone->token->id));
+    }
+
+    /**
+     * @return list<string> names of the issued-token events, in order
+     */
+    private function issuedNames(): array
+    {
+        $names = [];
+        foreach ($this->listener()->of(ApiTokenIssuedEvent::class) as $event) {
+            $names[] = $event->name;
+        }
+
+        return $names;
     }
 
     protected function boundary(): AfterCommitQueueResetListener

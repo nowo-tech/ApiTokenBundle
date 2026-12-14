@@ -147,17 +147,18 @@ $revoker->revokeAll($owner, RevocationReason::OwnerAll);
   outside your transaction, or after it commits, when that matters.
 
 **Delivery of events (audit ZJM).** A write made outside a transaction announces its events and runs the revocation listeners when the call returns.
-A write that joined your transaction on the same connection holds them until your outermost commit; a rollback or
-a failed commit drops them. They never run inside your `commit()`: they run once the connection is back at
+A write that joined your transaction on the same connection holds them until your outermost commit; a rollback, a
+rollback to a savepoint that contains the write or a failed commit drops them. They never run inside your `commit()`: they run once the connection is back at
 transaction nesting level 0, in order (first committed, first delivered), at the first of
 
 - the bundle's next call on that connection at level 0;
 - the end of the main request (`kernel.finish_request`), `kernel.terminate`, `console.terminate`, or Messenger's
   `WorkerMessageHandledEvent` / `WorkerMessageFailedEvent` (so for a Messenger handler they arrive after the message
   is acknowledged);
-- your own call to `AfterCommitQueueResetListener->drain()` (service ``nowo_api_token.after_commit``), which runs them now when the connection is at level 0
-  and returns `false` otherwise. Long-running daemons and loops without one of those boundaries call it after their
-  commit.
+- your own call to `AfterCommitQueueResetListener->drain()` (service `nowo_api_token.after_commit`), which runs them now
+  when the connection is at level 0 and returns `false` otherwise: inside a transaction, or when after-commit work calls
+  it while the queue drains (the outer drain runs the rest). Long-running daemons and loops without one of those
+  boundaries call it after their commit.
 
 Held events live in memory only: they are lost when the process ends before that point (`exit()`, a fatal error,
 SIGKILL, an out-of-memory kill). A listener that must never miss a change reads the bundle's tables instead (or
