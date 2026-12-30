@@ -6,6 +6,7 @@
 - [Install](#install)
 - [Enable the bundle](#enable-the-bundle)
 - [Database](#database)
+  - [Reference DDL (`doctrine.table_prefix: nowo_`)](#reference-ddl-doctrinetable_prefix-nowo_)
 - [Pages (S3)](#pages-s3)
 - [Next steps](#next-steps)
 
