@@ -1,5 +1,5 @@
 > **Owner decision 2026-11-12:** extraction approved; every Q-O question below is answered with its
-> recommendation. The Q-B questions (Beacon) stay open: see [ROADMAP.md](ROADMAP.md#open-questions-for-beacon).
+> recommendation. The Q-B questions (the host application) stay open: see [ROADMAP.md](ROADMAP.md#open-questions-for-the-host-application).
 > This copy is the design contract of the bundle; the code follows it slice by slice (S0 = scaffold only).
 
 > **Amendments 2026-11-11 (S1 audit LW, 0.x contract changes):** §2 `doctrine/dbal ^4.0` (Q2); §4.1 `IssuedToken`
@@ -42,31 +42,31 @@
   - [8.2 Operator page](#82-operator-page)
   - [8.3 Translations](#83-translations)
   - [8.4 Personal data (`REQ-DATA-001…004`)](#84-personal-data-req-data-001004)
-- [9. Beacon migration (what Beacon deletes)](#9-beacon-migration-what-beacon-deletes)
+- [9. The host application migration (what the host application deletes)](#9-the-host-application-migration-what-the-host-application-deletes)
   - [9.1 Data](#91-data)
-  - [9.2 Code Beacon deletes (≈ 1,600 lines)](#92-code-beacon-deletes--1600-lines)
+  - [9.2 Code the host application deletes (≈ 1,600 lines)](#92-code-the-host-application-deletes--1600-lines)
 - [10. Worker-mode design (FrankenPHP, kernel reset false)](#10-worker-mode-design-frankenphp-kernel-reset-false)
   - [10.1 Messenger and scheduled work (`REQ-MESSENGER-007/008/009`)](#101-messenger-and-scheduled-work-req-messenger-007008009)
 - [11. Test plan (coverage gate ≥ 99 % PHP, ≥ 90 % TS)](#11-test-plan-coverage-gate--99--php--90--ts)
 - [12. Slices](#12-slices)
 - [13. Questions](#13-questions)
   - [For the owner (Q-O)](#for-the-owner-q-o)
-  - [For Beacon (Q-B)](#for-beacon-q-b)
+  - [For the host application (Q-B)](#for-the-host-application-q-b)
 - [Review notes v0.2 (2026-11-11, after the account switch)](#review-notes-v02-2026-11-11-after-the-account-switch)
 
 
-# Contract 221-A: personal API tokens (ApiTokenBundle). Contract v0.1 for symfony-beacon and the matrix apps
+# Contract 221-A: personal API tokens (ApiTokenBundle). Contract v0.1 for the host application and the matrix apps
 
-Status 2026-11-23: **v0.2 contract; implementation in progress (2026-11-23).** Owner Q-O and Beacon Q-B answered as recommended (2026-11-12). Slice S1 released as `v0.1.0`, `v0.2.0` is the concurrency release; S2 in PR #12, S3 in PR #13, S4 and S5 not started. See [ROADMAP.md](ROADMAP.md).
+Status 2026-11-23: **v0.2 contract; implementation in progress (2026-11-23).** Owner Q-O and the host application Q-B answered as recommended (2026-11-12). Slice S1 released as `v0.1.0`, `v0.2.0` is the concurrency release; S2 in PR #12, S3 in PR #13, S4 and S5 not started. See [ROADMAP.md](ROADMAP.md).
 The original status line was: design only, no code, no repository, no PR, no tag. v0.2 = review pass after the account switch (see "Review notes v0.2" at the end); sibling contracts:
-`NOTIFY-KIT-CONTRACT.md` (221-B) and `REPORT-KIT-CONTRACT.md` (221-C) in this folder. The owner approved the extraction on 2026-11-11 (Beacon request
+`NOTIFY-KIT-CONTRACT.md` (221-B) and `REPORT-KIT-CONTRACT.md` (221-C) in this folder. The owner approved the extraction on 2026-11-11 (host application request
 `docs/ops/BUNDLES-REQUESTS/2026-11-11-reaudit-extraction-candidates.md`, item 1).
 
 Read for this contract (2026-11-11):
 
 | Package / source | Version read | What was read |
 | --- | --- | --- |
-| symfony-beacon (read-only) | `master` `23a994a15` | `src/Tasks/Entity/TaskApiToken.php`, `Tasks/Api/{TaskApiTokens,TaskApiOrganizations,TaskApiSettings,TaskApiAppTokenSource}.php`, `Tasks/Api/Hook/*Authenticator*`, `*RateLimiter*`, `Tasks/Api/Security/TaskApiFirewallAuthenticator.php`, `Tasks/Controller/AccountTaskApiTokensController.php`, `Tasks/PersonalData/TaskApiTokensEraser.php`, `Wiki/Api/BeaconWikiApiAuthenticator.php`, `Mcp/Security/*`, `Identity/Session/AppToken/*`, `Shared/Http/ApiCredential.php`, `config/packages/{security,rate_limiter}.yaml` |
+| The host application (read-only) | `master` `23a994a15` | `src/Tasks/Entity/TaskApiToken.php`, `Tasks/Api/{TaskApiTokens,TaskApiOrganizations,TaskApiSettings,TaskApiAppTokenSource}.php`, `Tasks/Api/Hook/*Authenticator*`, `*RateLimiter*`, `Tasks/Api/Security/TaskApiFirewallAuthenticator.php`, `Tasks/Controller/AccountTaskApiTokensController.php`, `Tasks/PersonalData/TaskApiTokensEraser.php`, `Wiki/Api/HostWikiApiAuthenticator.php`, `Mcp/Security/*`, `Identity/Session/AppToken/*`, `Shared/Http/ApiCredential.php`, `config/packages/{security,rate_limiter}.yaml` |
 | TaskBoardBundle | v2.11.0 | `src/Api/TaskApiPrincipal.php`, `TaskApiLevel`, `TaskApiWhere`, `TaskApiAuthFailure`, `TaskApiCredential`, `Api/Hook/*`, `docs/API.md` ("the bundle stores no tokens") |
 | WikiBundle | v1.28.0 | `src/Api/WikiApiPrincipal.php`, `WikiApiLevel`, `WikiApiWhere`, `WikiApiAuthFailure`, `Api/Hook/*` |
 | McpKitBundle | v1.0.0 | `Security/McpPrincipal`, `McpAuthenticatorInterface`, `McpRateLimiterInterface`, `McpCredential`, `hooks.*` |
@@ -83,15 +83,15 @@ Facts that shaped the design:
 1. **TaskBoard, Wiki and McpKit each say "the bundle stores no tokens"** and expose an authenticator hook that returns
    their own principal. They already carry `tokenId`, `tokenName`, a level enum, a *where* value and a `channel`. The
    missing piece is the store, the issuer and the glue, and every app rewrites it today. That is this bundle.
-2. Beacon's token model lives in `Tasks` (183 + 168 + 38 lines) but serves three modules. Levels are columns per
+2. The host application's token model lives in `Tasks` (183 + 168 + 38 lines) but serves three modules. Levels are columns per
    module (`level`, `wiki_level`, `mcp_destructive`), so adding a module means a migration. The bundle stores
    **grants as data** (`{module: level}`), and modules register their levels.
-3. Beacon looks a token up by its full SHA-256 (unique index). That works, but it gives no non-secret lookup id
+3. The host application looks a token up by its full SHA-256 (unique index). That works, but it gives no non-secret lookup id
    (`REQ-ENCRYPT-002` asks for one) and no cheap way to tell "unknown" from "wrong secret" for the audit.
 4. `TaskApiTokens::resolve()` runs in the firewall and **flushes the host's default EntityManager** to write
    *last used*. A bundle must not do that (rule 6, worker section). The bundle writes *last used* through DBAL, at
    most once a minute per token.
-5. Token creation in Beacon has **no re-authentication** and no framing headers (`REQ-AUTH-013` lists API tokens).
+5. Token creation in the host application has **no re-authentication** and no framing headers (`REQ-AUTH-013` lists API tokens).
    The bundle closes that gap.
 6. AuthKitBundle is 27,700 lines of sign-in features and has no API token, no Bearer authenticator and no re-auth
    port. sms-bridge, CRM v2 and Age Desk use AuthKit, but an API-only host should not need AuthKit's whole sign-in
@@ -136,12 +136,12 @@ Facts that shaped the design:
 - **No OAuth.** No OAuth 2 server: no authorization code, no refresh tokens, no client credentials, no device flow.
   TimeTrack keeps its device flow and its own client session tokens.
 - **No project/app keys.** Organization or project tokens (machine credentials not tied to a person) are out of v1
-  (Beacon's ingest keys and read keys stay in Beacon). Q-O7 asks whether v2 should add them.
+  (the host application's ingest keys and read keys stay in the host application). Q-O7 asks whether v2 should add them.
 - **No signing keys.** No HMAC request signing and no keys that both authenticate and sign (`REQ-ENCRYPT-002` HKDF
   case): no consumer needs one.
 - **No business decisions.** The bundle does not decide **what a module allows**. Each API still checks the person's
   current permissions on every call. The token only narrows them (`REQ-API-002`: "never more").
-- **No usage page.** The API usage page stays with HttpLog (Beacon request item 12).
+- **No usage page.** The API usage page stays with HttpLog (host application request item 12).
 
 ## 2. Package
 
@@ -310,11 +310,11 @@ final class ApiTokenContext { public static function current(Request $request): 
 | `OwnerResolverInterface` | `ownerOf(object $user): OwnerRef` · `userOf(OwnerRef $owner): ?object` | `DoctrineOwnerResolver`: `user.class` + identifier field (`id`) through the host's ORM, type `user`; re-reads the user from the database on every call (refresh query) and detaches it again when it loaded it, so a deactivation by another process is seen on the next request and the identity map does not grow (amended, LW-M2). DDD hosts implement it and must never answer from a cache or an identity map |
 | `OwnerStatusInterface` | `isActive(object $user): bool` | `UserCheckerOwnerStatus`: runs `checkPreAuth()` (`AccountStatusException` → inactive) of the host's checkers: with `owner.user_checker: null` every firewall's `security.user_checker.<firewall>` chained (so the app's own checker and UserKit's `AccountStatusUserChecker` run), or the `owner.user_checker` service, or none with `owner.user_checker: none`. The container refuses to build when no firewall has a checker other than Symfony's stock `security.user_checker`. With a checker, a non-`UserInterface` user is inactive (amended, LW-M1) |
 | `ReachProviderInterface` | `choicesFor(OwnerRef $owner): list<ReachChoice{key, label, group}>` | Returns no choices: only *everything* can be chosen when `reach.allow_everything` is true, otherwise the form refuses |
-| `ReachFilterInterface` (tagged, chained) | `filter(ApiTokenPrincipal $p, Reach $reach): Reach` | Identity. Beacon: organizations that forbid tokens (today `TaskApiOrganizations`) |
+| `ReachFilterInterface` (tagged, chained) | `filter(ApiTokenPrincipal $p, Reach $reach): Reach` | Identity. The host application: organizations that forbid tokens (today `TaskApiOrganizations`) |
 | `ApiTokenPolicyInterface` | `mayIssue(OwnerRef $o): bool` · `modulesFor(OwnerRef $o): list<string>` · `maxTtlDays(OwnerRef $o): int` | Config values (PlanKit can implement it later) |
 | `ReauthGateInterface` | `isFresh(object $user, string $sessionKey): bool` · `form(): ?string` (FormKit type of the re-auth step) · `verify(object $user, array $data): bool` | `PasswordReauthGate`: the user re-enters the password (Symfony `UserPasswordHasherInterface`), at most 5 attempts per session per 15 min; freshness window `reauth.fresh_seconds` (300). AuthKit adapter (Q-O4) adds MFA |
 | `TokenRevocationListenerInterface` (tagged) | `onRevoked(ApiTokenView $token, RevocationReason $reason): void` | None. Bridges: TaskBoard and Wiki idempotency `forget()` with each bundle's own scope function |
-| `ApiTokenSettingsProviderInterface` (rule 8) | `enabled(): bool` · `modulesEnabled(): array<string,bool>` | Config values. InstanceSettings bridge optional (`TASK_API_ENABLED`/`MCP_ENABLED` move there in Beacon) |
+| `ApiTokenSettingsProviderInterface` (rule 8) | `enabled(): bool` · `modulesEnabled(): array<string,bool>` | Config values. InstanceSettings bridge optional (`TASK_API_ENABLED`/`MCP_ENABLED` move there in the host application) |
 
 ## 5. Persistence
 
@@ -339,7 +339,7 @@ Table `<prefix>api_token` (REQ-ORM-002: `doctrine.table_prefix`, default `nowo_`
 | `id` | `string(36)`, **binary collation**, PK | UUIDv7 from `symfony/uid`, generated by the bundle (no auto-increment, so no enumeration, and ids are stable across exports) |
 | `lookup_id` | `string(12)`, binary, **unique** | Non-secret, random 60 bits, `[a-z2-7]` (base32 lower). Indexed lookup |
 | `secret_hash` | `string(64)`, binary | `sha256(full token)` in lower hex (§6.1); `hash_version` says which |
-| `hash_version` | `smallint` | 1 = SHA-256; 2 = HMAC-SHA256 with pepper (Q-O3); 0 = Beacon legacy (§9) |
+| `hash_version` | `smallint` | 1 = SHA-256; 2 = HMAC-SHA256 with pepper (Q-O3); 0 = the host application legacy (§9) |
 | `owner_type` | `string(32)`, binary | `OwnerRef::$type` |
 | `owner_id` | `string(128)`, **`utf8mb4_bin`** | LQ rule; capped and normalised at the port |
 | `name` | `string(80)` | Trimmed, no control characters |
@@ -350,7 +350,7 @@ Table `<prefix>api_token` (REQ-ORM-002: `doctrine.table_prefix`, default `nowo_`
 | `created_at`, `expires_at` | `datetime_immutable` (UTC) | `expires_at` NOT NULL (no endless tokens, Q-O5) |
 | `last_used_at` | `datetime_immutable` NULL | DBAL update, throttled to 60 s per token |
 | `created_via` | `string(16)` | `account`, `cli` |
-| `legacy_hash` | `string(64)`, binary, NULL, **unique** | Only for migrated Beacon v1 rows (`hash_version 0`, §9.1): the old full-token SHA-256. NULL for every new token (MySQL allows many NULLs in a unique index; PostgreSQL uses a partial index). Dropped in the next major |
+| `legacy_hash` | `string(64)`, binary, NULL, **unique** | Only for migrated the host application v1 rows (`hash_version 0`, §9.1): the old full-token SHA-256. NULL for every new token (MySQL allows many NULLs in a unique index; PostgreSQL uses a partial index). Dropped in the next major |
 
 Indexes: `uniq_<p>api_token_lookup (lookup_id)`, `idx_<p>api_token_owner (owner_type, owner_id, created_at)`,
 `idx_<p>api_token_expires (expires_at)`.
@@ -369,7 +369,7 @@ On PostgreSQL and SQLite the binary collation is a no-op (exact by default; a te
 mapping sets `options: {collation: utf8mb4_bin}` (`ascii_bin` for the id-like ascii columns). Every query that grants
 access or returns or erases data by `owner_id` re-checks `OwnerRef::equals()` in PHP (LQ rule).
 
-**Revocation deletes the row** (data minimisation, as Beacon does today). The `ApiTokenRevokedEvent` and the audit
+**Revocation deletes the row** (data minimisation, as the host application does today). The `ApiTokenRevokedEvent` and the audit
 row keep the id, the name and the reason. No soft-revoked secret hash is kept.
 
 ### 5.2 ID mode
@@ -409,7 +409,7 @@ InstanceSettings `AfterCommitEventDispatcher` pattern, copied, not imported.
 bt_     k7m2q9x4ab3c _ 43 chars base64url (32 random bytes)   + 6 chars base62 CRC32 (Q-O3)
 ```
 
-- `prefix`: config `token_prefix`, default `nwt_`, `^[a-z]{2,8}_$`. Beacon sets `bt_` (its current prefix, so
+- `prefix`: config `token_prefix`, default `nwt_`, `^[a-z]{2,8}_$`. The host application sets `bt_` (its current prefix, so
   secret scanners and its docs keep working).
 - `lookup_id`: 12 chars from `random_bytes`, unique (retry on collision), stored in clear, shown in lists as the
   token's public handle (`bt_k7m2…`).
@@ -436,7 +436,7 @@ bt_     k7m2q9x4ab3c _ 43 chars base64url (32 random bytes)   + 6 chars base62 C
 `ApiTokenAuthenticator::authenticate(string $presented)`:
 
 1. Length > 128 or not matching `^<prefix>([a-z2-7]{12})_([A-Za-z0-9_-]{43})([0-9A-Za-z]{6})?$` → `Malformed`. A
-   legacy Beacon token (`^bt_[A-Za-z0-9_-]{43}$`, §9) goes to the legacy path when `legacy.beacon_v1` is on.
+   legacy the host application token (`^bt_[A-Za-z0-9_-]{43}$`, §9) goes to the legacy path when `legacy.beacon_v1` is on.
 2. Checksum present and wrong → `Malformed` (no DB read).
 3. Load the row by `lookup_id` (unique index, binary). If there is no row, compute the hash anyway and
    `hash_equals()` it against a fixed dummy, so a miss and a mismatch take the same time → `Unknown`.
@@ -527,7 +527,7 @@ stateless.
   - The next request with that token is `Unknown`.
 - **End of access** (`REQ-SESSION-004`, `REQ-API-002`):
   - A disabled account is refused on every request (§6.2 step 7), and no row changes.
-  - *Sign out everywhere* does **not** revoke long-lived tokens (Beacon's rule, spec 187).
+  - *Sign out everywhere* does **not** revoke long-lived tokens (the host application's rule, spec 187).
   - *Revoke all* and the "it wasn't me" link do revoke them. The bundle ships a UserKit listener for
     `UserSessionsRevokedEvent` with `revoke_on_sessions_revoked: []` (configurable list of `RevocationReason` values
     from UserKit, e.g. `[account_disabled]`), plus `AppTokenSourceAdapter` for hosts that list tokens on their
@@ -541,7 +541,7 @@ token** (key `nowo_api_token|<token id>`):
 
 | Limit | Default (config) | Where |
 | --- | --- | --- |
-| Requests per token | 100 / minute, fixed window (`rate_limit.per_token`) | Every authenticated request on every module (an agent cannot double its budget by switching protocol: Beacon D-20261108-16) |
+| Requests per token | 100 / minute, fixed window (`rate_limit.per_token`) | Every authenticated request on every module (an agent cannot double its budget by switching protocol: the host application D-20261108-16) |
 | Writes per token | 30 / minute (`rate_limit.writes`) | McpKit `consumeWrite()`; REST write levels when `rate_limit.count_rest_writes: true` |
 | Failed tokens per client IP | 20 / 15 minutes (`rate_limit.failed_per_ip`) | Peeked before parsing, consumed on every failure; the IP comes from `Request::getClientIp()` (trusted proxies are the host's job, documented) |
 | Issue per owner | 10 / hour (`rate_limit.issue_per_owner`) | Account page |
@@ -563,7 +563,7 @@ container does not build when `enabled: true`. The bundle keeps no counters in p
 
 Events never carry the secret, the hash, the presented credential or a raw IP. The AuditKit bridge
 (`ActionLogRecorderInterface::recordAndFlush` on the host's audit EM, after commit) writes the
-`api_token.issued|revoked|auth_failed` actions. Beacon keeps its own `UserActionType` mapping (Q-B5).
+`api_token.issued|revoked|auth_failed` actions. The host application keeps its own `UserActionType` mapping (Q-B5).
 
 **Delivery of events (audit ZJM).** A write made outside a transaction announces its events and runs the revocation listeners when the call returns.
 A write that joined your transaction on the same connection holds them until your outermost commit; a rollback, a
@@ -642,7 +642,7 @@ bundle's own `last_used_at` column without HttpLog. On revoke and erasure the br
 ```yaml
 nowo_api_token:
     enabled: false                       # nothing reachable while false
-    token_prefix: 'nwt_'                 # Beacon: 'bt_'
+    token_prefix: 'nwt_'                 # the host application: 'bt_'
     checksum: true                       # Q-O3
     hash: { version: 1, pepper: null }   # 2 = HMAC with '%env(NOWO_API_TOKEN_PEPPER)%' (Q-O3)
     doctrine: { entity_manager: default, table_prefix: 'nowo_', auto_mapping: true, mapping: xml }   # mapping: xml | attribute (§5.1.1)
@@ -662,7 +662,7 @@ nowo_api_token:
         failed_per_ip: { limit: 20, interval: '15 minutes' }
         issue_per_owner: { limit: 10, interval: '1 hour' }
     firewall: { on_failure: pass }       # pass | unauthorized
-    legacy: { beacon_v1: false }         # §9.1 dual-read of migrated Beacon tokens
+    legacy: { beacon_v1: false }         # §9.1 dual-read of migrated host application tokens
     http_log: { erase_usage_on_revoke: false }   # §6.9, Q-B6
     schedule: { enabled: false, purge_expired: '20 3 * * *', notify_expiring: '0 8 * * *' }   # §10.1
     messenger: { max_seconds: 50, batch_size: 500 }
@@ -742,7 +742,7 @@ behalf* in v1.
 - **Access:** a full sign-in (`IS_AUTHENTICATED_FULLY`, no remember-me), never a request signed in with an API token
   (the account pages refuse those too, audit ZAB-S3-L2), then `access_roles` / `access_checker` and the per-token
   `ApiTokenAccessCheckEvent`.
-- **Not tenant-scoped:** the page lists every token of the application. A multi-tenant host (Beacon) restricts it to
+- **Not tenant-scoped:** the page lists every token of the application. A multi-tenant host (the host application) restricts it to
   super-admins through `admin_ui.security.access_checker`, or narrows actions with an `ApiTokenAccessCheckEvent`
   listener.
 
@@ -757,18 +757,18 @@ help texts come from the bridges' own keys, with the bundle's defaults.
   - `ApiTokensEraser` (`getKey(): 'api_tokens'`) runs `revokeAll(owner, Erasure)`, which also covers the
     idempotency forget.
   - It is keyed by owner id, so it can run in any order relative to the identity eraser (`REQ-DATA-002`). Its
-    priority is 63, Beacon's current one.
+    priority is 63, the host application's current one.
   - It does not flush: it runs DBAL statements inside the erasure transaction, on the same connection.
 - **Export provider.** `ApiTokensExportProvider` (`getSectionKey(): 'api_tokens'`) exports id, lookup id, name,
   modules and levels, flags, reach entries, created, expires and last used. It never exports the hash. There is no
   cap: the owner has at most `max_per_owner` rows.
 
-## 9. Beacon migration (what Beacon deletes)
+## 9. The host application migration (what the host application deletes)
 
 ### 9.1 Data
 
-1. Migration: create `nowo_api_token` (or the prefix Beacon chooses), then copy every `task_api_token` row:
-   | Beacon column | Bundle column |
+1. Migration: create `nowo_api_token` (or the prefix the host application chooses), then copy every `task_api_token` row:
+   | The host application column | Bundle column |
    | --- | --- |
    | `uuid` | `id` |
    | `user_id` | `owner_id`, with `owner_type` = `user` |
@@ -778,8 +778,8 @@ help texts come from the bridges' own keys, with the bundle's defaults.
    | `mcp_destructive` | `grants.flags.mcp: [destructive]` |
    | `reach_everything`, `tenant_keys` + `board_ids` | `reach` |
    | `token_hash` | `secret_hash` with `hash_version 0` |
-   - `lookup_id` is a fresh random id; Beacon v1 secrets do not contain it.
-   - The `mcp` level is `on` when MCP is enabled for the instance. Beacon's MCP gate today is the API switch plus
+   - `lookup_id` is a fresh random id; the host application v1 secrets do not contain it.
+   - The `mcp` level is `on` when MCP is enabled for the instance. The host application's MCP gate today is the API switch plus
      `MCP_ENABLED`, not per token, so every migrated token gets `mcp: on`; this keeps behaviour.
 2. **Legacy verification path** (`legacy.beacon_v1: true`): a presented `bt_<43>` token without a lookup id is
    looked up by `secret_hash` among `hash_version 0` rows (unique index on `secret_hash` for those rows only, a
@@ -789,30 +789,30 @@ help texts come from the bridges' own keys, with the bundle's defaults.
    (`REQ-ENCRYPT-002` dual-read pattern).
 3. Drop `task_api_token` once the copy is verified (a second migration, after one release).
 
-### 9.2 Code Beacon deletes (≈ 1,600 lines)
+### 9.2 Code the host application deletes (≈ 1,600 lines)
 
 | Path | Lines | Replaced by |
 | --- | --- | --- |
 | `src/Tasks/Entity/TaskApiToken.php` | 183 | `Domain\ApiToken` + XML |
 | `src/Tasks/Repository/TaskApiTokenRepository.php` | 38 | `DbalApiTokenStore` |
 | `src/Tasks/Api/TaskApiTokens.php` | 168 | Issuer, revoker, authenticator |
-| `src/Tasks/Api/TaskApiAppTokenSource.php` | 52 | `Bridge\Host\AppTokenSourceAdapter` (Beacon keeps a 15-line adapter to its own `AppTokenSource` interface) |
+| `src/Tasks/Api/TaskApiAppTokenSource.php` | 52 | `Bridge\Host\AppTokenSourceAdapter` (the host application keeps a 15-line adapter to its own `AppTokenSource` interface) |
 | `src/Tasks/Api/Security/TaskApiFirewallAuthenticator.php` | 62 | `ApiTokenFirewallAuthenticator` |
-| `src/Tasks/Api/Hook/BeaconTaskApiAuthenticator.php`, `BeaconTaskApiRateLimiter.php` | 99 | TaskBoard bridge |
-| `src/Wiki/Api/BeaconWikiApiAuthenticator.php`, `BeaconWikiApiRateLimiter.php` | 104 | Wiki bridge |
-| `src/Mcp/Security/BeaconMcpAuthenticator.php`, `BeaconMcpRateLimiter.php` | 128 | McpKit bridge (`BeaconMcpContext` stays if the tools need it; Q-B3) |
+| `src/Tasks/Api/Hook/HostTaskApiAuthenticator.php`, `HostTaskApiRateLimiter.php` | 99 | TaskBoard bridge |
+| `src/Wiki/Api/HostWikiApiAuthenticator.php`, `HostWikiApiRateLimiter.php` | 104 | Wiki bridge |
+| `src/Mcp/Security/HostMcpAuthenticator.php`, `HostMcpRateLimiter.php` | 128 | McpKit bridge (`HostMcpContext` stays if the tools need it; Q-B3) |
 | `src/Tasks/Form/TaskApiTokenType.php` | 126 | Bundle form |
 | `src/Tasks/Controller/AccountTaskApiTokensController.php` | 176 | Account page |
-| `templates/account/security_task_api.html.twig` | 111 | Bundle template (Beacon may override) |
+| `templates/account/security_task_api.html.twig` | 111 | Bundle template (the host application may override) |
 | `src/Tasks/PersonalData/TaskApiTokensEraser.php` | 42 | UserKit bridge |
-| `src/Shared/Http/ApiCredential.php` | 53 | Kept for `read_token` only, or removed if Beacon moves read tokens to its own stamp (Q-B6); the personal-token stamp moves to the bundle |
+| `src/Shared/Http/ApiCredential.php` | 53 | Kept for `read_token` only, or removed if the host application moves read tokens to its own stamp (Q-B6); the personal-token stamp moves to the bundle |
 | `config/packages/rate_limiter.yaml` `task_api*` limiters | — | Bundle config |
-| `TaskApiSettings` | 37 | `ApiTokenSettingsProviderInterface` (Beacon keeps `TASK_API_ENABLED` / `MCP_ENABLED` env through a 20-line provider) |
+| `TaskApiSettings` | 37 | `ApiTokenSettingsProviderInterface` (the host application keeps `TASK_API_ENABLED` / `MCP_ENABLED` env through a 20-line provider) |
 
-Beacon keeps:
+The host application keeps:
 
 - `TaskApiOrganizations` (135), as its `ReachFilterInterface` + `ReachProviderInterface`;
-- `BeaconTaskApiWorkspace::reachableTenants()` and `BeaconWikiApiDirectory::namedPlaces()`, as the reach choices;
+- `HostTaskApiWorkspace::reachableTenants()` and `HostWikiApiDirectory::namedPlaces()`, as the reach choices;
 - every non-auth hook (workspace, users, time entries, attachments, directory, files, management, plan gates);
 - the write-audit listeners.
 
@@ -843,7 +843,7 @@ firewalls, whose patterns move to `%nowo_api_token.api_prefix%`.
 - Maintenance is **enqueue-only** from the scheduler (`REQ-MESSENGER-008`): the bundle ships a Symfony Scheduler
   recipe (`nowo_api_token.schedule: {enabled: false, purge_expired: '20 3 * * *', notify_expiring: '0 8 * * *'}`)
   that dispatches `PurgeExpiredApiTokensMessage` and `NotifyExpiringApiTokensMessage`; hosts with their own
-  maintenance schedule (Beacon `MaintenanceSchedule`) call the commands instead, which also only enqueue (from S5;
+  maintenance schedule (the host application `MaintenanceSchedule`) call the commands instead, which also only enqueue (from S5;
   `--sync` runs them directly). Until S5 (0.1.0 … 0.4.x) `nowo:api-token:purge-expired` purges directly (Q3).
 - Handlers work in keyset batches of 500 (`REQ-MESSENGER-007`), stop after `messenger.max_seconds` (default 50 s,
   below the worker stop grace, `REQ-MESSENGER-009`) and re-dispatch themselves for the rest.
@@ -892,9 +892,9 @@ Every slice is a PR on `nowo-tech/ApiTokenBundle`. Slices S1 to S4 are **authent
 | **S1** core | 0.1.0 | Domain + XML mapping + ID mode + table prefix, `DbalApiTokenStore`, format / hash / checksum, issuer, revoker, query, authenticator service (§6.2), module registry, `Grants`, `Reach`, owner resolver / status defaults, events after commit, purge command, CLI `nowo:api-token:issue` (for tests and break-glass, prints once) | §11 format, status, grants, collation, worker tests; both host kinds | **Immediate** |
 | **S2** firewall + limits | 0.2.0 | `ApiTokenFirewallAuthenticator`, request stamp, `on_failure`, stateless check, rate limiters, failed-IP limiter, `ReachFilterInterface` chain, host-API integration docs | Firewall functional tests; one bucket; timing guard | **Immediate** |
 | **S3** account + operator UI | 0.3.0 | Account page, *New token* dialog, re-auth gate + framing headers, revoke / revoke all, operator page, translations ×7, Stimulus wiring (UiKit controllers only, no own TS unless needed), templates doc | UI tests, Playwright e2e, page contract | **Immediate** (credential-granting UI, `REQ-AUTH-013`) |
-| **S4** bridges | 0.4.0 | TaskBoard, Wiki, McpKit bridges (authenticators, limiters, idempotency forget, module definitions), HttpLog resolver + usage reader, UserKit eraser + export + sessions listener, AuditKit recorder, AuthKit re-auth adapter (if Q-O4 yes), AppTokenSource adapter | Each bridge tested with the real bundle in require-dev; Beacon-shaped fixture (three modules, one token) | **Immediate** |
-| **S5** public API + 1.0 | 0.5.0 → **1.0.0** | `<prefix>/tokens/v1/self` GET/DELETE, optional revocation endpoint, OpenAPI, legacy Beacon v1 path (§9.1) and `legacy-report` command, `ApiTokenExpiringEvent` + command, `PurgeExpiredApiTokensMessage` + handler + Scheduler recipe (the purge command enqueues by default, `--sync` for direct runs), docs (USAGE, CONFIGURATION, UPGRADING, FRANKENPHP-WORKER-AUDIT, TEMPLATES), `bundle-req-audit` 100 % | REQ audit 100 %, SEC-004 audit Pass on S0–S5, owner OK | **Immediate** (new endpoints); then 1.0.0 |
-| Beacon | after 1.0.0 (or 0.4.0 behind a flag, Q-O6) | Migration §9, `security.yaml`, delete §9.2 | Beacon's SC matrix (213 / 218 / 219) green on the bundle | Beacon's own |
+| **S4** bridges | 0.4.0 | TaskBoard, Wiki, McpKit bridges (authenticators, limiters, idempotency forget, module definitions), HttpLog resolver + usage reader, UserKit eraser + export + sessions listener, AuditKit recorder, AuthKit re-auth adapter (if Q-O4 yes), AppTokenSource adapter | Each bridge tested with the real bundle in require-dev; the host application-shaped fixture (three modules, one token) | **Immediate** |
+| **S5** public API + 1.0 | 0.5.0 → **1.0.0** | `<prefix>/tokens/v1/self` GET/DELETE, optional revocation endpoint, OpenAPI, legacy the host application v1 path (§9.1) and `legacy-report` command, `ApiTokenExpiringEvent` + command, `PurgeExpiredApiTokensMessage` + handler + Scheduler recipe (the purge command enqueues by default, `--sync` for direct runs), docs (USAGE, CONFIGURATION, UPGRADING, FRANKENPHP-WORKER-AUDIT, TEMPLATES), `bundle-req-audit` 100 % | REQ audit 100 %, SEC-004 audit Pass on S0–S5, owner OK | **Immediate** (new endpoints); then 1.0.0 |
+| The host application | after 1.0.0 (or 0.4.0 behind a flag, Q-O6) | Migration §9, `security.yaml`, delete §9.2 | The host application's SC matrix (213 / 218 / 219) green on the bundle | The host application's own |
 
 TimeTrack bridge (Q-O8) and organisation/project tokens (Q-O7) are 1.x minors.
 
@@ -908,27 +908,27 @@ TimeTrack bridge (Q-O8) and organisation/project tokens (Q-O7) are 1.x minors.
 | Q-O2 | Row id: UUIDv7 `string(36)` with binary collation (house style) or `binary(16)`? | **`string(36)`**, the same as TaskBoard / Wiki / TimeTrack, readable in exports and logs | `binary(16)` with a Doctrine `uuid_binary` type, which is smaller but needs a custom type on DDD hosts |
 | Q-O3 | Token format and hash: `prefix + lookup id + _ + secret + CRC32 checksum`, SHA-256 at rest, no pepper? | **Yes to the lookup id and checksum, SHA-256 without pepper.** 256-bit secrets make a pepper unnecessary, and a pepper ties every token to one env value (rotating it kills all tokens). The pepper stays available as `hash.version: 2` for hosts that want it | No checksum (shorter token, no offline typo check, weaker secret scanning); or a mandatory pepper |
 | Q-O4 | Re-auth before issue (`REQ-AUTH-013`): may the bundle ship an AuthKit adapter, and should AuthKit gain a small public `StepUpInterface` (password or MFA, session-bound freshness) that ApiTokenBundle, TimeTrack app passwords and device approval can all use? | **Yes**, an AuthKit minor with `StepUpInterface`. Until it exists, the bundle's `PasswordReauthGate` covers password accounts | Each bundle keeps its own password re-entry |
-| Q-O5 | Tokens always expire (max 365 days), with no "never expires" option? | **Yes** (Beacon D-20261106-14). Hosts can lower the maximum, but not lift it | `expiry.allow_never: true` as an opt-in, with a warning chip in the list |
-| Q-O6 | Tag 0.x per slice (0.1.0 … 0.5.0) so Beacon can integrate early, or only 1.0.0 at the end, as McpKit did? | **0.x per slice, after each immediate audit**; Beacon adopts only 1.0.0 in production. The 100 % REQ bar applies at 1.0.0 | Single 1.0.0 tag after S5 |
-| Q-O7 | Should v2 add organisation / project tokens (machine credentials not tied to a person) on the same store? | **Not in 1.x.** Beacon's ingest and read keys have different lifecycles (rotation grace, HKDF). Revisit when a second app needs them | Plan an `owner_type: organization` path in 1.x |
+| Q-O5 | Tokens always expire (max 365 days), with no "never expires" option? | **Yes** (the host application D-20261106-14). Hosts can lower the maximum, but not lift it | `expiry.allow_never: true` as an opt-in, with a warning chip in the list |
+| Q-O6 | Tag 0.x per slice (0.1.0 … 0.5.0) so the host application can integrate early, or only 1.0.0 at the end, as McpKit did? | **0.x per slice, after each immediate audit**; the host application adopts only 1.0.0 in production. The 100 % REQ bar applies at 1.0.0 | Single 1.0.0 tag after S5 |
+| Q-O7 | Should v2 add organisation / project tokens (machine credentials not tied to a person) on the same store? | **Not in 1.x.** the host application's ingest and read keys have different lifecycles (rotation grace, HKDF). Revisit when a second app needs them | Plan an `owner_type: organization` path in 1.x |
 | Q-O8 | TimeTrack: its client API uses short-lived tokens issued from an app password (device flow). Should a personal token also authenticate the TimeTrack client API (module `time_track`)? | **Not in 1.0.** Desktop and Extension use the device flow, which stays. Add the module in a 1.x minor if an integration asks | Bridge in S4 |
 | Q-O9 | Public revocation endpoint (`POST <prefix>/tokens/v1/revocations`, possession revokes), for leak reports and secret scanning partners? | **Ship it off by default** in S5. GitHub's secret-scanning partner programme needs a public endpoint per app, which is each app's choice | Leave it out |
-| Q-O10 | Bridges inside ApiTokenBundle (TaskBoard, Wiki, McpKit, HttpLog, UserKit, AuditKit, AuthKit) or adapters inside each of those bundles, as Beacon's request suggests? | **Inside ApiTokenBundle**, activated when the class exists. The auth code then lives in one audited place, and TaskBoard / Wiki / McpKit stay unchanged ("the bundle stores no tokens" remains true) | Each bundle ships an adapter: six repos to change, each needing an auth audit |
+| Q-O10 | Bridges inside ApiTokenBundle (TaskBoard, Wiki, McpKit, HttpLog, UserKit, AuditKit, AuthKit) or adapters inside each of those bundles, as the host application's request suggests? | **Inside ApiTokenBundle**, activated when the class exists. The auth code then lives in one audited place, and TaskBoard / Wiki / McpKit stay unchanged ("the bundle stores no tokens" remains true) | Each bundle ships an adapter: six repos to change, each needing an auth audit |
 | Q-O11 | `REQ-ORM-001` rule 1 says "mapping via PHP 8 attributes"; the DDD bar wants an attribute-free domain class. Does a bundle-owned, ID-referenced entity with **XML mapping by default plus an attribute-mapped twin** (`doctrine.mapping: xml\|attribute`, same schema, tested) count as compliant, for this bundle and for NotifyKit / ReportKit? | **Yes**, and amend `REQ-ORM-001` rule 1 to "attributes or XML; never annotations". The audit then has one rule for the three new bundles | Attribute mapping only (DDD hosts reference the rows by id and never load the class), and the XML file is dropped |
 | Q-O12 | Shared value objects: `OwnerRef` (this bundle), `RecipientRef` (NotifyKit) and the report owner (ReportKit) are the same idea. A tiny `nowo-tech/identity-contracts` package (like `brand-contracts`), or a copy per bundle? | **A copy per bundle in 1.0** (three `final readonly` classes of ~30 lines, no coupling, no extra release train); revisit if a fourth bundle needs it | New contracts package first, which delays S1 of all three |
 
-### For Beacon (Q-B)
+### For the host application (Q-B)
 
 | # | Question | Recommendation |
 | --- | --- | --- |
 | Q-B1 | Prefix and format: keep `bt_` for new tokens in the v2 format (`bt_<lookup>_<secret><checksum>`), with legacy `bt_<43>` tokens accepted until they expire? | Yes. Users keep their tokens. The docs show the new shape |
 | Q-B2 | MCP per token: today MCP is an instance switch (`MCP_ENABLED`) and every token can use it. With the bundle, MCP becomes a module a token must be granted (`mcp: on`). Migrate every existing token with `mcp: on`, or with no MCP grant (people tick it again)? | `mcp: on` for migrated tokens (no behaviour change); new tokens default to no MCP grant |
-| Q-B3 | `BeaconMcpContext` (`hostContext` with the Task and Wiki principals, reach flags, expiry): does the McpKit bridge's `hostContext` (an `ApiTokenMcpContext` with `TaskApiPrincipal`, `WikiApiPrincipal`, `ApiTokenPrincipal`) replace it, or do your tools need more? | Use the bridge's context. Tell us what else your tools read |
+| Q-B3 | `HostMcpContext` (`hostContext` with the Task and Wiki principals, reach flags, expiry): does the McpKit bridge's `hostContext` (an `ApiTokenMcpContext` with `TaskApiPrincipal`, `WikiApiPrincipal`, `ApiTokenPrincipal`) replace it, or do your tools need more? | Use the bridge's context. Tell us what else your tools read |
 | Q-B4 | Re-auth (`REQ-AUTH-013`) is not on the token page today. Do you accept that creating a token and *Revoke all* now ask for the password (or MFA through AuthKit), with a 5-minute freshness window? | Yes. It also closes the gap the REQ lists |
 | Q-B5 | Audit rows: keep your `UserActionType::TaskApiTokenCreated/Revoked` through a listener on the bundle's events, or use the AuditKit bridge's generic `api_token.*` actions? | Keep your enum through a 30-line listener, so your audit page does not change |
 | Q-B6 | `ApiCredential` also carries `read_token` (project read API). Keep the class for read tokens only, with the bundle's HttpLog resolver returning `personal_token`; and should revoking a token erase its usage counters? | Keep `ApiCredential` for `read_token`. Do not erase the counters on revoke (they hold no personal content); erase them on person erasure only |
 | Q-B7 | `revoke_on_sessions_revoked`: today sign-out everywhere keeps tokens, and *Revoke all* and "it wasn't me" end them. Should `account_disabled` also delete them, or only refuse them while disabled (re-enabling restores them)? | Only refuse (no row change): re-enabling the account should bring the person's integrations back without new tokens |
-| Q-B8 | Table name: `nowo_api_token`, or keep a Beacon name through `table_prefix`? | `nowo_api_token`, and drop `task_api_token` one release after the copy |
+| Q-B8 | Table name: `nowo_api_token`, or keep a host application name through `table_prefix`? | `nowo_api_token`, and drop `task_api_token` one release after the copy |
 
 ## Review notes v0.2 (2026-11-11, after the account switch)
 
