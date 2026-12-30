@@ -153,7 +153,8 @@ abstract class FirewallFunctionalTestCase extends KernelTestCase
         for ($i = 0; $i < 3; ++$i) {
             self::assertSame(401, $this->call('Bearer ' . $this->withSecretOf($valid))->getStatusCode());
         }
-        $this->queries()->queries = [];
+        self::assertNotSame([], $this->tokenQueries(), 'the log records the token reads');
+        $this->queries()->clear();
 
         $response = $this->call('Bearer ' . $valid->secret());
 
