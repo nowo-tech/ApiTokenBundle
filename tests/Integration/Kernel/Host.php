@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ApiTokenBundle\Tests\Integration\Kernel;
 
+use ArrayObject;
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -27,6 +28,7 @@ use function assert;
 use function dirname;
 use function getenv;
 use function is_string;
+use function Symfony\Component\DependencyInjection\Loader\Configurator\service;
 
 /**
  * The two host kinds of the functional suite (architecture bar): a standard Symfony app (attribute `User` entity,
@@ -155,7 +157,8 @@ final readonly class Host
                 ->tag('kernel.event_listener', ['event' => 'Nowo\ApiTokenBundle\Contract\Event\ApiTokenRevokedEvent', 'method' => 'onEvent'])
                 ->tag('kernel.event_listener', ['event' => 'Nowo\ApiTokenBundle\Contract\Event\ApiTokenUsedEvent', 'method' => 'onEvent'])
                 ->tag('kernel.event_listener', ['event' => 'Nowo\ApiTokenBundle\Contract\Event\ApiTokenAuthFailedEvent', 'method' => 'onEvent']);
-            $container->services()->set(QueryLog::class)->public()->tag('doctrine.middleware');
+            $container->services()->set('test.query_list', ArrayObject::class);
+            $container->services()->set(QueryLog::class)->args([service('test.query_list')])->public()->tag('doctrine.middleware');
             $container->services()->set(MemberStatus::class);
             $container->services()->set(BinaryIdListener::class)->tag('doctrine.event_listener', ['event' => 'loadClassMetadata']);
         };

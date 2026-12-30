@@ -215,6 +215,7 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
         $this->queries()->clear();
         $this->authenticator()->authenticate($issued->secret());
         $this->authenticator()->authenticate($this->tampered($issued->secret()));
+        self::assertGreaterThan(0, $this->queries()->queries->count(), 'the log records the queries');
         foreach ($this->queries()->queries as $sql) {
             self::assertStringNotContainsString('secret_hash =', $sql);
             self::assertStringNotContainsString('secret_hash=', $sql);
@@ -229,9 +230,10 @@ abstract class CoreFunctionalTestCase extends KernelTestCase
         $this->queries()->clear();
         self::assertSame(AuthFailure::Malformed, $this->authenticator()->authenticate($issued->secret() . "\n"));
         self::assertSame(AuthFailure::Malformed, $this->authenticator()->authenticate('bt_' . substr($issued->secret(), 4)));
-        self::assertSame([], $this->queries()->queries, 'no query for malformed tokens');
+        self::assertSame([], $this->queries()->queries->getArrayCopy(), 'no query for malformed tokens');
 
         self::assertSame(AuthFailure::Unknown, $this->authenticator()->authenticate($codec->generate()->token()));
+        self::assertGreaterThan(0, $this->queries()->queries->count(), 'a well-formed token does query');
         self::assertSame(AuthFailure::WrongSecret, $this->authenticator()->authenticate($this->tampered($issued->secret())));
     }
 

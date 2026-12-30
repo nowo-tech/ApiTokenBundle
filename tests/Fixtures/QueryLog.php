@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\ApiTokenBundle\Tests\Fixtures;
 
+use ArrayObject;
 use Doctrine\DBAL\Driver;
 use Doctrine\DBAL\Driver\Connection;
 use Doctrine\DBAL\Driver\Middleware;
@@ -13,12 +14,17 @@ use Doctrine\DBAL\Driver\Result;
 use Doctrine\DBAL\Driver\Statement;
 
 /**
- * Test probe (DBAL middleware): records every SQL string sent to the database.
+ * Test probe (DBAL middleware): records every SQL string sent to the database. The list is an object of its own (a shared
+ * service), because DoctrineBundle gives every connection its own instance of a middleware.
  */
 final class QueryLog implements Middleware
 {
-    /** @var list<string> */
-    public array $queries = [];
+    /**
+     * @param ArrayObject<int, string> $queries
+     */
+    public function __construct(public readonly ArrayObject $queries)
+    {
+    }
 
     public function wrap(Driver $driver): Driver
     {
@@ -42,21 +48,21 @@ final class QueryLog implements Middleware
 
                     public function prepare(string $sql): Statement
                     {
-                        $this->log->queries[] = $sql;
+                        $this->log->queries->append($sql);
 
                         return parent::prepare($sql);
                     }
 
                     public function query(string $sql): Result
                     {
-                        $this->log->queries[] = $sql;
+                        $this->log->queries->append($sql);
 
                         return parent::query($sql);
                     }
 
                     public function exec(string $sql): int|string
                     {
-                        $this->log->queries[] = $sql;
+                        $this->log->queries->append($sql);
 
                         return parent::exec($sql);
                     }
@@ -67,6 +73,6 @@ final class QueryLog implements Middleware
 
     public function clear(): void
     {
-        $this->queries = [];
+        $this->queries->exchangeArray([]);
     }
 }
