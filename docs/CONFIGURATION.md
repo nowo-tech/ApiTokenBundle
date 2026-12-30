@@ -25,7 +25,7 @@ message that says so. It also needs a real account-status check: see [Owner stat
 ```yaml
 nowo_api_token:
     enabled: false                       # nothing reachable while false
-    token_prefix: 'nwt_'                 # ^[a-z]{2,8}_$ ; Beacon sets 'bt_'
+    token_prefix: 'nwt_'                 # ^[a-z]{2,8}_$ ; the host application sets 'bt_'
     checksum: true                       # CRC32 base62 suffix (Q-O3)
     hash: { version: 1, pepper: null }   # 2 = HMAC-SHA256, pepper required (read it from an environment variable)
     doctrine: { entity_manager: default, table_prefix: 'nowo_', auto_mapping: true, close_open_transaction_at_boundary: false, mapping: xml }   # mapping: xml | attribute
@@ -47,7 +47,7 @@ nowo_api_token:
         failed_per_ip: { limit: 20, interval: '15 minutes' }
         issue_per_owner: { limit: 10, interval: '1 hour' }
     firewall: { on_failure: pass }       # pass | unauthorized
-    legacy: { beacon_v1: false }         # dual-read of migrated Beacon v1 tokens
+    legacy: { beacon_v1: false }         # dual-read of migrated host application v1 tokens
     http_log: { erase_usage_on_revoke: false }
     schedule: { enabled: false, purge_expired: '20 3 * * *', notify_expiring: '0 8 * * *' }
     messenger: { max_seconds: 50, batch_size: 500 }
